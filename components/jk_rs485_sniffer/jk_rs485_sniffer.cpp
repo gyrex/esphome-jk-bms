@@ -368,59 +368,46 @@ bool JkRS485Sniffer::decide_next_frame_type(uint8_t node, uint32_t now) {
   return false;
 }
 
-bool JkRS485Sniffer::calculate_next_pooling(void){
-  //NORMAL POOLING MODE: SAME NODE
-  bool found=false;
+bool JkRS485Sniffer::calculate_next_pooling(void) {
+  bool found = false;
+  const uint32_t now = millis();
+  uint8_t found_index = 0;
 
-  const uint32_t now=millis();
-
-  //PENDING INFO FROM ACTUAL ADDRESS NODE?
-  if (this->rs485_network_node[this->pooling_index.node_address].available && (now-this->rs485_network_node[this->pooling_index.node_address].last_request_sent)>TIME_BETWEEN_CONSECUTIVE_REQUEST_SENDINGS_TO_SAME_SLAVE){
-    found = this->decide_next_frame_type(this->pooling_index.node_address, now);
+  // Strict round-robin: always start from the next address after the last polled node
+  for (uint8_t j = this->pooling_index.node_address + 1; j < 16; ++j) {
+    if (rs485_network_node[j].available &&
+        (now - this->rs485_network_node[j].last_request_sent) > TIME_BETWEEN_CONSECUTIVE_REQUEST_SENDINGS_TO_SAME_SLAVE) {
+      found = this->decide_next_frame_type(j, now);
+    }
+    if (found == true) {
+      found_index = j;
+      break;
+    }
   }
 
-
-  if (found==false){
-    //try other address
-    uint8_t found_index=0;
-    for (uint8_t j = this->pooling_index.node_address+1; j < 16; ++j) {
-      if (rs485_network_node[j].available && (now-this->rs485_network_node[j].last_request_sent)>TIME_BETWEEN_CONSECUTIVE_REQUEST_SENDINGS_TO_SAME_SLAVE) {
+  if (found == false) {
+    for (uint8_t j = 1; j <= this->pooling_index.node_address; ++j) {
+      if (rs485_network_node[j].available &&
+          (now - this->rs485_network_node[j].last_request_sent) > TIME_BETWEEN_CONSECUTIVE_REQUEST_SENDINGS_TO_SAME_SLAVE) {
         found = this->decide_next_frame_type(j, now);
       }
-      if (found==true){
-        found_index=j;
+      if (found == true) {
+        found_index = j;
         break;
       }
     }
-
-
-    if (found==false){
-      for (uint8_t j = 1; j <= this->pooling_index.node_address; ++j) {
-        if (rs485_network_node[j].available && (now-this->rs485_network_node[j].last_request_sent)>TIME_BETWEEN_CONSECUTIVE_REQUEST_SENDINGS_TO_SAME_SLAVE) {
-          found = this->decide_next_frame_type(j, now);
-        }
-        if (found==true){
-          found_index=j;
-          break;
-        }
-      }
-    }
-
-
-    if (found==true){
-      this->pooling_index.node_address=found_index;
-    }
   }
 
-  if (found==true){
-    const uint32_t now=millis();
-    ESP_LOGI(TAG, "POOLING NEXT AVAILABLE... [address:0x%02X] @ %d [%u,%u,%u]",this->pooling_index.node_address,this->pooling_index.frame_type,
-                                                          now-this->rs485_network_node[this->pooling_index.node_address].last_device_settings_request_received_OK,
-                                                          now-this->rs485_network_node[this->pooling_index.node_address].last_cell_info_request_received_OK,
-                                                          now-this->rs485_network_node[this->pooling_index.node_address].last_device_info_request_received_OK);
+  if (found == true) {
+    this->pooling_index.node_address = found_index;
+    ESP_LOGI(TAG, "POOLING NEXT AVAILABLE... [address:0x%02X] @ %d [%lu,%lu,%lu]",
+             this->pooling_index.node_address, this->pooling_index.frame_type,
+             (unsigned long)(now - this->rs485_network_node[this->pooling_index.node_address].last_device_settings_request_received_OK),
+             (unsigned long)(now - this->rs485_network_node[this->pooling_index.node_address].last_cell_info_request_received_OK),
+             (unsigned long)(now - this->rs485_network_node[this->pooling_index.node_address].last_device_info_request_received_OK));
   }
 
-  return(found);
+  return found;
 }
 
 int JkRS485Sniffer::found_next_node_to_discover(void){
