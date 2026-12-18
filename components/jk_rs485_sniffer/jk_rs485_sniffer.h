@@ -55,6 +55,7 @@ class JkRS485Sniffer : public uart::UARTDevice, public output::TalkPin, public C
     last_master_activity=0;
     last_message_received_acting_as_master=0;
     last_network_scan=0;
+    last_poll_time_=0;
 
     act_as_master=false;
 
@@ -83,6 +84,7 @@ class JkRS485Sniffer : public uart::UARTDevice, public output::TalkPin, public C
   float get_setup_priority() const override;
 
   void set_rx_timeout(uint16_t rx_timeout) { rx_timeout_ = rx_timeout; }
+  void set_poll_interval(uint32_t poll_interval_ms) { this->poll_interval_ms_ = poll_interval_ms; }
 
   void handle_bms2sniffer_event(std::uint8_t slave_address, std::string event, std::uint8_t frame_type);
 
@@ -129,6 +131,8 @@ class JkRS485Sniffer : public uart::UARTDevice, public output::TalkPin, public C
 
   std::vector<uint8_t> rx_buffer_;
   uint16_t rx_timeout_{50};
+  uint32_t poll_interval_ms_{0};
+  uint32_t last_poll_time_{0};
   bool broadcast_changes_to_all_bms_;
   uint32_t last_jk_rs485_network_activity_{0};
   uint32_t last_jk_rs485_pooling_trial_{0};
@@ -160,32 +164,4 @@ class JkRS485Sniffer : public uart::UARTDevice, public output::TalkPin, public C
      uint32_t last_cell_info_request_received_OK;
      uint16_t counter_cell_info_received;
      uint16_t counter_device_settings_received;
-     uint16_t counter_device_info_received;      
-  };
-  struct struct_rs485_network_node rs485_network_node[16];
-  
-  std::string nodes_available;
-  uint8_t nodes_available_number;
-
-  struct struct_pooling_index {
-     uint8_t node_address;
-     uint8_t frame_type;
-     uint8_t scan_address;
-  };
-
-  struct struct_pooling_index pooling_index;
-};
-
-class JkRS485SnifferDevice {
- public:
-  void set_parent(JkRS485Sniffer *parent) { parent_ = parent; }
-  virtual void on_jk_rs485_sniffer_data(const uint8_t &origin_address, const uint8_t &frame_type, const std::vector<uint8_t> &data, const std::string &nodes_available) = 0;
-
- protected:
-  friend JkRS485Sniffer;
-
-  JkRS485Sniffer *parent_{nullptr};
-};
-
-}  // namespace jk_rs485_sniffer
-}  // namespace esphome
+     uint
