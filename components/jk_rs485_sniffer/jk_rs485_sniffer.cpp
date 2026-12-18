@@ -27,7 +27,7 @@ static const uint32_t TIME_BETWEEN_DEVICE_INFO_REQUESTS_MILLISECONDS     = 36000
 static const uint16_t SILENCE_BEFORE_ACTING_AS_MASTER = 2000;
 static const uint16_t SILENCE_BEFORE_REUSING_NETWORK_ACTING_AS_MASTER=400;
 static const uint16_t TIME_BEFORE_NEXT_POOLING_MILLISECONDS=750;
-static const uint16_t TIME_BETWEEN_CONSECUTIVE_REQUEST_SENDINGS_TO_SAME_SLAVE=2500;
+static const uint16_t TIME_BETWEEN_CONSECUTIVE_REQUEST_SENDINGS_TO_SAME_SLAVE=500;
 
 
 static const uint16_t TIME_BETWEEN_NETWORK_SCAN_MILLISECONDS=500;  // mejorar
@@ -518,14 +518,24 @@ void JkRS485Sniffer::loop() {
             }
           }
           
-          if (scan_sent==false){
-            const uint32_t effective_poll_interval =
-                (this->poll_interval_ms_ > 0) ? this->poll_interval_ms_ : TIME_BEFORE_NEXT_POOLING_MILLISECONDS;
-            if (this->nodes_available_number>0 && now-this->last_jk_rs485_pooling_trial_>effective_poll_interval){
-              this->last_jk_rs485_pooling_trial_=now;
-              //NORMAL POOLING LOOP AS MASTER
-              if (this->calculate_next_pooling()==true){
-                this->send_request_to_slave(this->pooling_index.node_address,this->pooling_index.frame_type);
+          if (scan_sent == false) {
+            if (this->nodes_available_number > 0) {
+              const uint32_t effective_poll_interval =
+                  (this->poll_interval_ms_ > 0) ? this->poll_interval_ms_ : TIME_BEFORE_NEXT_POOLING_MILLISECONDS;
+
+              // 1. Burst: if the current BMS still has another frame due, send it quickly (after 750ms)
+              if (this->rs485_network_node[this->pooling_index.node_address].available &&
+                  (now - this->last_jk_rs485_pooling_trial_ > TIME_BEFORE_NEXT_POOLING_MILLISECONDS) &&
+                  this->decide_next_frame_type(this->pooling_index.node_address, now)) {
+                this->last_jk_rs485_pooling_trial_ = now;
+                this->send_request_to_slave(this->pooling_index.node_address, this->pooling_index.frame_type);
+              }
+              // 2. Otherwise, wait the full poll_interval (e.g. 5s) before advancing to the next BMS
+              else if (now - this->last_jk_rs485_pooling_trial_ > effective_poll_interval) {
+                if (this->calculate_next_pooling()) {
+                  this->last_jk_rs485_pooling_trial_ = now;
+                  this->send_request_to_slave(this->pooling_index.node_address, this->pooling_index.frame_type);
+                }
               }
             }
           }
@@ -674,8 +684,8 @@ uint8_t JkRS485Sniffer::manage_rx_buffer_(void) {
     uint16_t remote_checksum = ((uint16_t(raw[6]) << 8) | (uint16_t(raw[7]) << 0));
     if (computed_checksum != remote_checksum) {
       this->rx_short_checksum_fail_++;
-      ESP_LOGV(TAG, "CHECKSUM failed! 0x%04X != 0x%04X (short_fail=%u)", computed_checksum,
-               remote_checksum, this->rx_short_checksum_fail_);
+      ESP_LOGV(TAG, "CHECKSUM failed! 0x%04X != 0x%04X (short_fail=%lu)", computed_checksum,
+               remote_checksum, (unsigned long)this->rx_short_checksum_fail_);
       result = RX_CHECKSUM_FAIL;
       return false;
     }
@@ -703,8 +713,8 @@ uint8_t JkRS485Sniffer::manage_rx_buffer_(void) {
     uint16_t remote_checksum = ((uint16_t(raw[9]) << 8) | (uint16_t(raw[10]) << 0));
     if (computed_checksum != remote_checksum) {
       this->rx_request_checksum_fail_++;
-      ESP_LOGV(TAG, "CHECKSUM failed! 0x%04X != 0x%04X (req_fail=%u)", computed_checksum,
-               remote_checksum, this->rx_request_checksum_fail_);
+      ESP_LOGV(TAG, "CHECKSUM failed! 0x%04X != 0x%04X (req_fail=%lu)", computed_checksum,
+               remote_checksum, (unsigned long)this->rx_request_checksum_fail_);
       result = RX_CHECKSUM_FAIL;
       return false;
     }
@@ -739,7 +749,7 @@ uint8_t JkRS485Sniffer::manage_rx_buffer_(void) {
         erase_prefix(this->rx_buffer_.size() - keep);
       }
       this->rx_preamble_drop_++;
-      ESP_LOGV(TAG, "No preamble found, dropping buffer (preamble_drop=%u)", this->rx_preamble_drop_);
+      ESP_LOGV(TAG, "No preamble found, dropping buffer (preamble_drop=%lu)", (unsigned long)this->rx_preamble_drop_);
       result = RX_RESYNC;
       return true;
     }
@@ -756,8 +766,8 @@ uint8_t JkRS485Sniffer::manage_rx_buffer_(void) {
 
     if (computed_checksum != remote_checksum) {
       this->rx_response_checksum_fail_++;
-      ESP_LOGW(TAG, "CHECKSUM failed! 0x%02X != 0x%02X (resp_fail=%u)", computed_checksum,
-               remote_checksum, this->rx_response_checksum_fail_);
+      ESP_LOGW(TAG, "CHECKSUM failed! 0x%02X != 0x%02X (resp_fail=%lu)", computed_checksum,
+               remote_checksum, (unsigned long)this->rx_response_checksum_fail_);
       auto it_next = std::search(this->rx_buffer_.begin() + 1, this->rx_buffer_.end(),
                                  pattern_response_header.begin(), pattern_response_header.end());
       size_t index_next = std::distance(this->rx_buffer_.begin(), it_next);
@@ -820,11 +830,13 @@ uint8_t JkRS485Sniffer::manage_rx_buffer_(void) {
 void JkRS485Sniffer::dump_config() {
   ESP_LOGCONFIG(TAG, "JkRS485Sniffer:");
   ESP_LOGCONFIG(TAG, "  RX timeout: %d ms", this->rx_timeout_);
-  ESP_LOGCONFIG(TAG, "  Poll interval: %u ms", this->poll_interval_ms_);
-  ESP_LOGCONFIG(TAG, "  RX frames OK: %u", this->rx_frames_ok_);
-  ESP_LOGCONFIG(TAG, "  RX preamble drops: %u", this->rx_preamble_drop_);
-  ESP_LOGCONFIG(TAG, "  RX checksum failures: short=%u request=%u response=%u",
-                this->rx_short_checksum_fail_, this->rx_request_checksum_fail_, this->rx_response_checksum_fail_);
+  ESP_LOGCONFIG(TAG, "  Poll interval: %lu ms", (unsigned long)this->poll_interval_ms_);
+  ESP_LOGCONFIG(TAG, "  RX frames OK: %lu", (unsigned long)this->rx_frames_ok_);
+  ESP_LOGCONFIG(TAG, "  RX preamble drops: %lu", (unsigned long)this->rx_preamble_drop_);
+  ESP_LOGCONFIG(TAG, "  RX checksum failures: short=%lu request=%lu response=%lu",
+                (unsigned long)this->rx_short_checksum_fail_,
+                (unsigned long)this->rx_request_checksum_fail_,
+                (unsigned long)this->rx_response_checksum_fail_);
 }
 float JkRS485Sniffer::get_setup_priority() const {
   // After UART bus
