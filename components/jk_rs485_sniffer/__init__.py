@@ -9,6 +9,7 @@ DEPENDENCIES = ["uart"]
 MULTI_CONF = True
 CONF_JK_RS485_SNIFFER_ID = "jk_rs485_sniffer_id"
 CONF_RX_TIMEOUT = "rx_timeout"
+CONF_POLL_INTERVAL = "poll_interval"
 CONF_PROTOCOL_VERSION = "protocol_version"
 CONF_TALK_PIN = "talk_pin"
 
@@ -35,11 +36,14 @@ CONFIG_SCHEMA = (
             cv.GenerateID(): cv.declare_id(JkRS485Sniffer),
             cv.Required(CONF_PROTOCOL_VERSION): cv.enum(
                 PROTOCOL_VERSION_OPTIONS, upper=True
-            ),         
+            ),
             cv.Optional(CONF_TALK_PIN): pins.internal_gpio_output_pin_schema,
             cv.Optional(
                 CONF_RX_TIMEOUT, default="50ms"
-            ): cv.positive_time_period_milliseconds,            
+            ): cv.positive_time_period_milliseconds,
+            cv.Optional(
+                CONF_POLL_INTERVAL, default="0ms"
+            ): cv.positive_time_period_milliseconds,
         }
     )
     .extend(cv.COMPONENT_SCHEMA)
@@ -60,6 +64,7 @@ async def to_code(config):
 
     await uart.register_uart_device(var, config)
     cg.add(var.set_rx_timeout(config[CONF_RX_TIMEOUT]))
+    cg.add(var.set_poll_interval(config[CONF_POLL_INTERVAL]))
 
     if CONF_TALK_PIN in config:
        talk_pin = await cg.gpio_pin_expression(config[CONF_TALK_PIN])
