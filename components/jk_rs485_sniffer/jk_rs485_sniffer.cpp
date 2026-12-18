@@ -523,16 +523,24 @@ void JkRS485Sniffer::loop() {
               const uint32_t effective_poll_interval =
                   (this->poll_interval_ms_ > 0) ? this->poll_interval_ms_ : TIME_BEFORE_NEXT_POOLING_MILLISECONDS;
 
-              // 1. Burst: if the current BMS still has another frame due, send it quickly (after 750ms)
-              if (this->rs485_network_node[this->pooling_index.node_address].available &&
-                  (now - this->last_jk_rs485_pooling_trial_ > TIME_BEFORE_NEXT_POOLING_MILLISECONDS) &&
-                  this->decide_next_frame_type(this->pooling_index.node_address, now)) {
-                this->last_jk_rs485_pooling_trial_ = now;
-                this->send_request_to_slave(this->pooling_index.node_address, this->pooling_index.frame_type);
+              static bool burst_done_for_current_node = false;
+
+              // 1. Burst: finish any remaining due frames for the current BMS (750ms apart)
+              if (!burst_done_for_current_node &&
+                  this->rs485_network_node[this->pooling_index.node_address].available &&
+                  (now - this->last_jk_rs485_pooling_trial_ > TIME_BEFORE_NEXT_POOLING_MILLISECONDS)) {
+                if (this->decide_next_frame_type(this->pooling_index.node_address, now)) {
+                  this->last_jk_rs485_pooling_trial_ = now;
+                  this->send_request_to_slave(this->pooling_index.node_address, this->pooling_index.frame_type);
+                } else {
+                  // Nothing else due right now for this BMS -> lock it and start the 5s gap
+                  burst_done_for_current_node = true;
+                }
               }
-              // 2. Otherwise, wait the full poll_interval (e.g. 5s) before advancing to the next BMS
+              // 2. After the 5s gap, advance strictly to the next BMS and unlock bursting for it
               else if (now - this->last_jk_rs485_pooling_trial_ > effective_poll_interval) {
                 if (this->calculate_next_pooling()) {
+                  burst_done_for_current_node = false;
                   this->last_jk_rs485_pooling_trial_ = now;
                   this->send_request_to_slave(this->pooling_index.node_address, this->pooling_index.frame_type);
                 }
