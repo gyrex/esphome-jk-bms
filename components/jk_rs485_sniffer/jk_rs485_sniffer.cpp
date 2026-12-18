@@ -524,23 +524,27 @@ void JkRS485Sniffer::loop() {
                   (this->poll_interval_ms_ > 0) ? this->poll_interval_ms_ : TIME_BEFORE_NEXT_POOLING_MILLISECONDS;
 
               static bool burst_done_for_current_node = false;
+              static uint8_t burst_attempts = 0;
 
-              // 1. Burst: finish any remaining due frames for the current BMS (750ms apart)
+              // 1. Burst: finish any remaining due frames for the current BMS (750ms apart, max 3 tries)
               if (!burst_done_for_current_node &&
+                  burst_attempts < 3 &&
                   this->rs485_network_node[this->pooling_index.node_address].available &&
                   (now - this->last_jk_rs485_pooling_trial_ > TIME_BEFORE_NEXT_POOLING_MILLISECONDS)) {
                 if (this->decide_next_frame_type(this->pooling_index.node_address, now)) {
                   this->last_jk_rs485_pooling_trial_ = now;
                   this->send_request_to_slave(this->pooling_index.node_address, this->pooling_index.frame_type);
+                  burst_attempts++;
                 } else {
-                  // Nothing else due right now for this BMS -> lock it and start the 5s gap
+                  // Nothing else due right now for this BMS -> lock it and start the gap
                   burst_done_for_current_node = true;
                 }
               }
-              // 2. After the 5s gap, advance strictly to the next BMS and unlock bursting for it
+              // 2. After the gap (or max burst tries), advance strictly to the next BMS
               else if (now - this->last_jk_rs485_pooling_trial_ > effective_poll_interval) {
                 if (this->calculate_next_pooling()) {
                   burst_done_for_current_node = false;
+                  burst_attempts = 1;
                   this->last_jk_rs485_pooling_trial_ = now;
                   this->send_request_to_slave(this->pooling_index.node_address, this->pooling_index.frame_type);
                 }
