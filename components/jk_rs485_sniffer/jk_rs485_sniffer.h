@@ -164,4 +164,32 @@ class JkRS485Sniffer : public uart::UARTDevice, public output::TalkPin, public C
      uint32_t last_cell_info_request_received_OK;
      uint16_t counter_cell_info_received;
      uint16_t counter_device_settings_received;
-     uint
+     uint16_t counter_device_info_received;      
+  };
+  struct struct_rs485_network_node rs485_network_node[16];
+  
+  std::string nodes_available;
+  uint8_t nodes_available_number;
+
+  struct struct_pooling_index {
+     uint8_t node_address;
+     uint8_t frame_type;
+     uint8_t scan_address;
+  };
+
+  struct struct_pooling_index pooling_index;
+};
+
+class JkRS485SnifferDevice {
+ public:
+  void set_parent(JkRS485Sniffer *parent) { parent_ = parent; }
+  virtual void on_jk_rs485_sniffer_data(const uint8_t &origin_address, const uint8_t &frame_type, const std::vector<uint8_t> &data, const std::string &nodes_available) = 0;
+
+ protected:
+  friend JkRS485Sniffer;
+
+  JkRS485Sniffer *parent_{nullptr};
+};
+
+}  // namespace jk_rs485_sniffer
+}  // namespace esphome
